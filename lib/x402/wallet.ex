@@ -11,8 +11,9 @@ defmodule X402.Wallet do
   # base58(32 bytes) always produces 43 or 44 characters — never shorter.
   #
   # Note: Solana does NOT use Bitcoin's Base58Check format (no checksum byte).
-  # This regex is a structural guard only; the facilitator performs full
-  # on-chain key validation.
+  # The regex is a cheap charset/length filter; we then require Base58.decode/1
+  # to yield exactly 32 bytes. The facilitator still performs full on-chain
+  # key validation.
   @solana_regex ~r/^[1-9A-HJ-NP-Za-km-z]{43,44}$/
 
   @doc since: "0.1.0"
@@ -48,7 +49,10 @@ defmodule X402.Wallet do
 
   @doc since: "0.1.0"
   @doc """
-  Returns `true` for Base58 strings with length 43 or 44 (the valid range for 32-byte Solana public keys).
+  Returns `true` for Base58 strings that decode to exactly 32 bytes.
+
+  Length 43–44 matching the Base58 charset is checked first; the value must
+  then `X402.Base58.decode/1` to a 32-byte public key.
 
   ## Examples
 
@@ -59,7 +63,10 @@ defmodule X402.Wallet do
       false
   """
   @spec valid_solana?(term()) :: boolean()
-  def valid_solana?(wallet) when is_binary(wallet), do: wallet =~ @solana_regex
+  def valid_solana?(wallet) when is_binary(wallet) do
+    wallet =~ @solana_regex and match?({:ok, <<_::256>>}, X402.Base58.decode(wallet))
+  end
+
   def valid_solana?(_wallet), do: false
 
   @doc since: "0.1.0"
