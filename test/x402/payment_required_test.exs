@@ -11,6 +11,38 @@ defmodule X402.PaymentRequiredTest do
     end
   end
 
+  describe "validate_resource_url/1" do
+    test "accepts http and https URLs with a host" do
+      assert PaymentRequired.validate_resource_url("https://example.com/data") ==
+               {:ok, "https://example.com/data"}
+
+      assert PaymentRequired.validate_resource_url("HTTP://Example.COM/path") ==
+               {:ok, "HTTP://Example.COM/path"}
+
+      assert PaymentRequired.validate_resource_url("http://localhost:8080") ==
+               {:ok, "http://localhost:8080"}
+    end
+
+    test "rejects non-binaries, empty hosts, and non-http schemes" do
+      assert PaymentRequired.validate_resource_url(nil) == {:error, :invalid_resource_url}
+      assert PaymentRequired.validate_resource_url(:atom) == {:error, :invalid_resource_url}
+      assert PaymentRequired.validate_resource_url("javascript:alert(1)") ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.validate_resource_url("file:///etc/passwd") ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.validate_resource_url("data:text/plain,hi") ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.validate_resource_url("/relative/path") ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.validate_resource_url("https://") ==
+               {:error, :invalid_resource_url}
+    end
+  end
+
   describe "encode/1" do
     test "encodes a map payload" do
       payload = %{"scheme" => "exact", "maxAmountRequired" => "100"}
@@ -26,6 +58,35 @@ defmodule X402.PaymentRequiredTest do
 
     test "returns invalid_json for non-encodable map values" do
       assert PaymentRequired.encode(%{"bad" => self()}) == {:error, :invalid_json}
+    end
+
+    test "encodes payloads with a valid resource URL" do
+      payload = %{
+        "x402Version" => 2,
+        "resource" => %{"url" => "https://example.com/data"},
+        "accepts" => []
+      }
+
+      assert {:ok, encoded} = PaymentRequired.encode(payload)
+      assert {:ok, decoded} = PaymentRequired.decode(encoded)
+      assert decoded["resource"]["url"] == "https://example.com/data"
+    end
+
+    test "rejects invalid resource URLs before encoding" do
+      assert PaymentRequired.encode(%{"resource" => %{"url" => "javascript:alert(1)"}}) ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.encode(%{resource: %{url: "file:///tmp"}}) ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.encode(%{resource: %{"url" => "/relative"}}) ==
+               {:error, :invalid_resource_url}
+    end
+
+    test "leaves payloads without a resource URL map unchanged" do
+      assert {:ok, _} = PaymentRequired.encode(%{"scheme" => "exact"})
+      assert {:ok, _} = PaymentRequired.encode(%{"resource" => "https://example.com"})
+      assert {:ok, _} = PaymentRequired.encode(%{"resource" => %{"description" => "no url"}})
     end
 
     test "encodes an upto payload with maxPrice" do

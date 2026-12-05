@@ -15,7 +15,7 @@ defmodule X402.PaymentRequired do
   @max_header_bytes X402.Header.max_header_bytes()
 
   @type scheme :: String.t()
-  @type encode_error :: :invalid_payload | :invalid_json
+  @type encode_error :: :invalid_payload | :invalid_json | :invalid_resource_url
   @type decode_error :: :invalid_base64 | :invalid_json | :payload_too_large
 
   @doc since: "0.1.0", group: :headers
@@ -30,9 +30,38 @@ defmodule X402.PaymentRequired do
   @spec header_name() :: String.t()
   def header_name, do: "PAYMENT-REQUIRED"
 
+  @doc """
+  Validates that `url` is an absolute HTTP(S) resource URL with a non-empty host.
+
+  ## Examples
+
+      iex> X402.PaymentRequired.validate_resource_url("https://example.com/data")
+      {:ok, "https://example.com/data"}
+
+      iex> X402.PaymentRequired.validate_resource_url("javascript:alert(1)")
+      {:error, :invalid_resource_url}
+  """
+  @spec validate_resource_url(term()) :: {:ok, String.t()} | {:error, :invalid_resource_url}
+  def validate_resource_url(url) when is_binary(url) do
+    uri = URI.parse(url)
+    scheme = uri.scheme && String.downcase(uri.scheme)
+
+    if scheme in ["http", "https"] and is_binary(uri.host) and uri.host != "" do
+      {:ok, url}
+    else
+      {:error, :invalid_resource_url}
+    end
+  end
+
+  def validate_resource_url(_url), do: {:error, :invalid_resource_url}
+
   @doc since: "0.1.0", group: :headers
   @doc """
   Encodes a payment requirement payload to a Base64 header value.
+
+  When the payload includes a resource URL map (`"resource" => %{"url" => ...}`
+  or `:resource` => `%{url: ...}` / `%{"url" => ...}`), the URL is validated
+  with `validate_resource_url/1` before JSON encoding.
 
   ## Examples
 
@@ -47,21 +76,23 @@ defmodule X402.PaymentRequired do
   """
   @spec encode(map()) :: {:ok, String.t()} | {:error, encode_error()}
   def encode(payload) when is_map(payload) do
-    normalized_payload = normalize_payload(payload)
+    with :ok <- maybe_validate_resource_url(payload) do
+      normalized_payload = normalize_payload(payload)
 
-    case Jason.encode(normalized_payload) do
-      {:ok, json} ->
-        result = {:ok, Base.encode64(json)}
-        Telemetry.emit(:payment_required, :encode, :ok, %{header: header_name()})
-        result
+      case Jason.encode(normalized_payload) do
+        {:ok, json} ->
+          result = {:ok, Base.encode64(json)}
+          Telemetry.emit(:payment_required, :encode, :ok, %{header: header_name()})
+          result
 
-      {:error, _reason} ->
-        Telemetry.emit(:payment_required, :encode, :error, %{
-          reason: :invalid_json,
-          header: header_name()
-        })
+        {:error, _reason} ->
+          Telemetry.emit(:payment_required, :encode, :error, %{
+            reason: :invalid_json,
+            header: header_name()
+          })
 
-        {:error, :invalid_json}
+          {:error, :invalid_json}
+      end
     end
   end
 
@@ -142,6 +173,46 @@ defmodule X402.PaymentRequired do
     })
 
     {:error, :invalid_base64}
+  end
+
+  @spec maybe_validate_resource_url(map()) :: :ok | {:error, :invalid_resource_url}
+  defp maybe_validate_resource_url(payload) do
+    case resource_url(payload) do
+      {:ok, url} ->
+        case validate_resource_url(url) do
+          {:ok, _url} ->
+            :ok
+
+          {:error, :invalid_resource_url} = error ->
+            Telemetry.emit(:payment_required, :encode, :error, %{
+              reason: :invalid_resource_url,
+              header: header_name()
+            })
+
+            error
+        end
+
+      :absent ->
+        :ok
+    end
+  end
+
+  @spec resource_url(map()) :: {:ok, term()} | :absent
+  defp resource_url(payload) do
+    case Map.fetch(payload, "resource") do
+      {:ok, %{"url" => url}} ->
+        {:ok, url}
+
+      :error ->
+        case Map.fetch(payload, :resource) do
+          {:ok, %{url: url}} -> {:ok, url}
+          {:ok, %{"url" => url}} -> {:ok, url}
+          _other -> :absent
+        end
+
+      _other ->
+        :absent
+    end
   end
 
   @spec normalize_payload(map()) :: map()
