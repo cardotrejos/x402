@@ -21,10 +21,17 @@ defmodule X402.WalletTest do
   end
 
   describe "valid_solana?/1" do
-    test "accepts base58 strings of 43 or 44 chars" do
-      assert Wallet.valid_solana?(String.duplicate("1", 43))
-      assert Wallet.valid_solana?(String.duplicate("2", 44))
+    test "accepts base58 strings that decode to exactly 32 bytes" do
       assert Wallet.valid_solana?("9xQeWvG816bUx9EPfQmQTYnC16hHhV6bQf8kX6y4YB9")
+      assert Wallet.valid_solana?("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+      assert Wallet.valid_solana?("5NFfBUXqmahArsBrVh8SUUfPiLXG4JTugv6g1Uh8Xep")
+    end
+
+    test "rejects charset/length matches that do not decode to 32 bytes" do
+      # 43 ones → 43 zero bytes; 43 twos → 31 bytes; 44 J's → 33 bytes
+      refute Wallet.valid_solana?(String.duplicate("1", 43))
+      refute Wallet.valid_solana?(String.duplicate("2", 43))
+      refute Wallet.valid_solana?(String.duplicate("J", 44))
     end
 
     test "rejects out-of-range lengths and invalid characters" do
