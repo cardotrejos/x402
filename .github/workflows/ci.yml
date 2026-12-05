@@ -95,11 +95,13 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: priv/plts
-          key: ${{ runner.os }}-plt-v3-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
+          # v4: OTP/Elixir patch bumps on runners invalidated v3 PLT file format
+          # ("Old PLT file"); key still scopes by matrix elixir/otp + mix.lock.
+          key: ${{ runner.os }}-plt-v4-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
           # No version-less fallback: restoring another toolchain's PLT
           # forces a slow cross-OTP in-place update on every run.
           restore-keys: |
-            ${{ runner.os }}-plt-v3-${{ matrix.elixir }}-${{ matrix.otp }}-
+            ${{ runner.os }}-plt-v4-${{ matrix.elixir }}-${{ matrix.otp }}-
       - run: mix deps.get
       - run: mix compile --warnings-as-errors
       - run: mix dialyzer --format github
