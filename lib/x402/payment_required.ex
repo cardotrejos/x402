@@ -15,7 +15,7 @@ defmodule X402.PaymentRequired do
   @max_header_bytes X402.Header.max_header_bytes()
 
   @type scheme :: String.t()
-  @type encode_error :: :invalid_payload | :invalid_json
+  @type encode_error :: :invalid_payload | :invalid_json | :invalid_resource_url
   @type decode_error :: :invalid_base64 | :invalid_json | :payload_too_large
 
   @doc since: "0.1.0", group: :headers
@@ -34,6 +34,9 @@ defmodule X402.PaymentRequired do
   @doc """
   Encodes a payment requirement payload to a Base64 header value.
 
+  When the payload includes a `resource` map with a `url` field (string or atom
+  keys), the URL is validated with `validate_resource_url/1` before encoding.
+
   ## Examples
 
       iex> payload = %{"x402Version" => 2, "resource" => %{"url" => "https://example.com/data"}, "accepts" => [], "extensions" => %{}}
@@ -47,21 +50,31 @@ defmodule X402.PaymentRequired do
   """
   @spec encode(map()) :: {:ok, String.t()} | {:error, encode_error()}
   def encode(payload) when is_map(payload) do
-    normalized_payload = normalize_payload(payload)
+    with :ok <- maybe_validate_resource_url(payload) do
+      normalized_payload = normalize_payload(payload)
 
-    case Jason.encode(normalized_payload) do
-      {:ok, json} ->
-        result = {:ok, Base.encode64(json)}
-        Telemetry.emit(:payment_required, :encode, :ok, %{header: header_name()})
-        result
+      case Jason.encode(normalized_payload) do
+        {:ok, json} ->
+          result = {:ok, Base.encode64(json)}
+          Telemetry.emit(:payment_required, :encode, :ok, %{header: header_name()})
+          result
 
-      {:error, _reason} ->
+        {:error, _reason} ->
+          Telemetry.emit(:payment_required, :encode, :error, %{
+            reason: :invalid_json,
+            header: header_name()
+          })
+
+          {:error, :invalid_json}
+      end
+    else
+      {:error, :invalid_resource_url} = error ->
         Telemetry.emit(:payment_required, :encode, :error, %{
-          reason: :invalid_json,
+          reason: :invalid_resource_url,
           header: header_name()
         })
 
-        {:error, :invalid_json}
+        error
     end
   end
 
@@ -73,6 +86,32 @@ defmodule X402.PaymentRequired do
 
     {:error, :invalid_payload}
   end
+
+  @doc since: "0.1.0", group: :headers
+  @doc """
+  Validates that a resource URL uses `http` or `https` and has a non-empty host.
+
+  ## Examples
+
+      iex> X402.PaymentRequired.validate_resource_url("https://example.com/data")
+      {:ok, "https://example.com/data"}
+
+      iex> X402.PaymentRequired.validate_resource_url("javascript:alert(1)")
+      {:error, :invalid_resource_url}
+  """
+  @spec validate_resource_url(term()) :: {:ok, String.t()} | {:error, :invalid_resource_url}
+  def validate_resource_url(url) when is_binary(url) do
+    uri = URI.parse(url)
+    scheme = uri.scheme && String.downcase(uri.scheme)
+
+    if scheme in ["http", "https"] and is_binary(uri.host) and uri.host != "" do
+      {:ok, url}
+    else
+      {:error, :invalid_resource_url}
+    end
+  end
+
+  def validate_resource_url(_url), do: {:error, :invalid_resource_url}
 
   @doc since: "0.1.0", group: :headers
   @doc """
@@ -142,6 +181,35 @@ defmodule X402.PaymentRequired do
     })
 
     {:error, :invalid_base64}
+  end
+
+  @spec maybe_validate_resource_url(map()) :: :ok | {:error, :invalid_resource_url}
+  defp maybe_validate_resource_url(payload) do
+    case Utils.map_value(payload, {"resource", :resource}) do
+      %{} = resource ->
+        case resource_url(resource) do
+          :absent ->
+            :ok
+
+          url ->
+            case validate_resource_url(url) do
+              {:ok, _url} -> :ok
+              {:error, :invalid_resource_url} = error -> error
+            end
+        end
+
+      _other ->
+        :ok
+    end
+  end
+
+  @spec resource_url(map()) :: String.t() | term() | :absent
+  defp resource_url(resource) do
+    cond do
+      Map.has_key?(resource, "url") -> Map.get(resource, "url")
+      Map.has_key?(resource, :url) -> Map.get(resource, :url)
+      true -> :absent
+    end
   end
 
   @spec normalize_payload(map()) :: map()
