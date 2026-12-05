@@ -48,7 +48,11 @@ defmodule X402.Wallet do
 
   @doc since: "0.1.0"
   @doc """
-  Returns `true` for Base58 strings with length 43 or 44 (the valid range for 32-byte Solana public keys).
+  Returns `true` for Base58 strings that decode to exactly 32 bytes.
+
+  Length 43–44 is used as a cheap first filter (the valid Base58 length range
+  for 32-byte Solana public keys); the string must also Base58-decode to
+  exactly 32 bytes.
 
   ## Examples
 
@@ -59,7 +63,11 @@ defmodule X402.Wallet do
       false
   """
   @spec valid_solana?(term()) :: boolean()
-  def valid_solana?(wallet) when is_binary(wallet), do: wallet =~ @solana_regex
+  def valid_solana?(wallet) when is_binary(wallet) do
+    wallet =~ @solana_regex and
+      match?({:ok, <<_::binary-size(32)>>}, X402.Base58.decode(wallet))
+  end
+
   def valid_solana?(_wallet), do: false
 
   @doc since: "0.1.0"
