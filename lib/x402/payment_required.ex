@@ -15,7 +15,7 @@ defmodule X402.PaymentRequired do
   @max_header_bytes X402.Header.max_header_bytes()
 
   @type scheme :: String.t()
-  @type encode_error :: :invalid_payload | :invalid_json
+  @type encode_error :: :invalid_payload | :invalid_json | :invalid_resource_url
   @type decode_error :: :invalid_base64 | :invalid_json | :payload_too_large
 
   @doc since: "0.1.0", group: :headers
@@ -49,11 +49,19 @@ defmodule X402.PaymentRequired do
   def encode(payload) when is_map(payload) do
     normalized_payload = normalize_payload(payload)
 
-    case Jason.encode(normalized_payload) do
-      {:ok, json} ->
-        result = {:ok, Base.encode64(json)}
-        Telemetry.emit(:payment_required, :encode, :ok, %{header: header_name()})
-        result
+    with :ok <- validate_payload_resource_url(payload),
+         {:ok, json} <- Jason.encode(normalized_payload) do
+      result = {:ok, Base.encode64(json)}
+      Telemetry.emit(:payment_required, :encode, :ok, %{header: header_name()})
+      result
+    else
+      {:error, :invalid_resource_url} = error ->
+        Telemetry.emit(:payment_required, :encode, :error, %{
+          reason: :invalid_resource_url,
+          header: header_name()
+        })
+
+        error
 
       {:error, _reason} ->
         Telemetry.emit(:payment_required, :encode, :error, %{
@@ -73,6 +81,38 @@ defmodule X402.PaymentRequired do
 
     {:error, :invalid_payload}
   end
+
+  @doc """
+  Validates that `url` is an absolute `http` or `https` URL with a non-empty host.
+
+  Scheme matching is case-insensitive. Relative paths and non-http(s) schemes
+  (for example `javascript:`, `file:`, `data:`) are rejected.
+
+  ## Examples
+
+      iex> X402.PaymentRequired.validate_resource_url("https://example.com/data")
+      {:ok, "https://example.com/data"}
+
+      iex> X402.PaymentRequired.validate_resource_url("javascript:alert(1)")
+      {:error, :invalid_resource_url}
+  """
+  @spec validate_resource_url(term()) :: {:ok, String.t()} | {:error, :invalid_resource_url}
+  def validate_resource_url(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{scheme: scheme, host: host}
+      when is_binary(scheme) and is_binary(host) and host != "" ->
+        if String.downcase(scheme) in ["http", "https"] do
+          {:ok, url}
+        else
+          {:error, :invalid_resource_url}
+        end
+
+      _other ->
+        {:error, :invalid_resource_url}
+    end
+  end
+
+  def validate_resource_url(_url), do: {:error, :invalid_resource_url}
 
   @doc since: "0.1.0", group: :headers
   @doc """
@@ -142,6 +182,35 @@ defmodule X402.PaymentRequired do
     })
 
     {:error, :invalid_base64}
+  end
+
+  @spec validate_payload_resource_url(map()) :: :ok | {:error, :invalid_resource_url}
+  defp validate_payload_resource_url(payload) do
+    case extract_resource_url(payload) do
+      {:ok, url} ->
+        case validate_resource_url(url) do
+          {:ok, _url} -> :ok
+          {:error, :invalid_resource_url} = error -> error
+        end
+
+      :absent ->
+        :ok
+    end
+  end
+
+  @spec extract_resource_url(map()) :: {:ok, term()} | :absent
+  defp extract_resource_url(payload) do
+    case Map.fetch(payload, "resource") do
+      {:ok, %{"url" => url}} ->
+        {:ok, url}
+
+      _other ->
+        case Map.fetch(payload, :resource) do
+          {:ok, %{url: url}} -> {:ok, url}
+          {:ok, %{"url" => url}} -> {:ok, url}
+          _absent -> :absent
+        end
+    end
   end
 
   @spec normalize_payload(map()) :: map()

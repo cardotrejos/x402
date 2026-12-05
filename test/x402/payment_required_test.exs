@@ -63,6 +63,67 @@ defmodule X402.PaymentRequiredTest do
       assert decoded["maxPrice"] == "100"
       refute Map.has_key?(decoded, "maxAmountRequired")
     end
+
+    test "rejects invalid resource urls before encoding" do
+      assert PaymentRequired.encode(%{"resource" => %{"url" => "javascript:alert(1)"}}) ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.encode(%{resource: %{url: "file:///tmp"}}) ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.encode(%{resource: %{"url" => "/relative"}}) ==
+               {:error, :invalid_resource_url}
+    end
+
+    test "encodes payloads with valid resource urls" do
+      payload = %{
+        "x402Version" => 2,
+        "resource" => %{"url" => "https://example.com/data"},
+        "accepts" => []
+      }
+
+      assert {:ok, encoded} = PaymentRequired.encode(payload)
+      assert {:ok, decoded} = PaymentRequired.decode(encoded)
+      assert decoded["resource"]["url"] == "https://example.com/data"
+    end
+
+    test "leaves payloads without a resource url map unchanged" do
+      payload = %{"x402Version" => 2, "accepts" => []}
+      assert {:ok, encoded} = PaymentRequired.encode(payload)
+      assert {:ok, ^payload} = PaymentRequired.decode(encoded)
+
+      assert {:ok, _} = PaymentRequired.encode(%{"resource" => %{"description" => "no url"}})
+      assert {:ok, _} = PaymentRequired.encode(%{resource: "https://example.com/as-string"})
+    end
+  end
+
+  describe "validate_resource_url/1" do
+    test "accepts http and https urls with a host" do
+      assert PaymentRequired.validate_resource_url("http://example.com") ==
+               {:ok, "http://example.com"}
+
+      assert PaymentRequired.validate_resource_url("https://example.com/path?q=1") ==
+               {:ok, "https://example.com/path?q=1"}
+
+      assert PaymentRequired.validate_resource_url("HTTPS://Example.COM/x") ==
+               {:ok, "HTTPS://Example.COM/x"}
+    end
+
+    test "rejects non-binaries, empty hosts, and non-http schemes" do
+      assert PaymentRequired.validate_resource_url(nil) == {:error, :invalid_resource_url}
+      assert PaymentRequired.validate_resource_url(:atom) == {:error, :invalid_resource_url}
+      assert PaymentRequired.validate_resource_url("http://") == {:error, :invalid_resource_url}
+      assert PaymentRequired.validate_resource_url("https://") == {:error, :invalid_resource_url}
+      assert PaymentRequired.validate_resource_url("/relative") == {:error, :invalid_resource_url}
+      assert PaymentRequired.validate_resource_url("javascript:alert(1)") ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.validate_resource_url("file:///tmp") ==
+               {:error, :invalid_resource_url}
+
+      assert PaymentRequired.validate_resource_url("data:text/plain,hi") ==
+               {:error, :invalid_resource_url}
+    end
   end
 
   describe "decode/1" do
