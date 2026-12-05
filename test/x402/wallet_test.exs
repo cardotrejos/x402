@@ -21,10 +21,19 @@ defmodule X402.WalletTest do
   end
 
   describe "valid_solana?/1" do
-    test "accepts base58 strings of 43 or 44 chars" do
-      assert Wallet.valid_solana?(String.duplicate("1", 43))
+    test "accepts base58 strings that decode to exactly 32 bytes" do
       assert Wallet.valid_solana?(String.duplicate("2", 44))
       assert Wallet.valid_solana?("9xQeWvG816bUx9EPfQmQTYnC16hHhV6bQf8kX6y4YB9")
+      # Round-trip a random 32-byte key through Base58.
+      encoded = X402.Base58.encode(:crypto.strong_rand_bytes(32))
+      assert String.length(encoded) in 43..44
+      assert Wallet.valid_solana?(encoded)
+    end
+
+    test "rejects charset-valid strings that do not decode to 32 bytes" do
+      # 43 ones decode to 43 zero bytes, not 32.
+      refute Wallet.valid_solana?(String.duplicate("1", 43))
+      refute Wallet.valid_solana?(String.duplicate("1", 44))
     end
 
     test "rejects out-of-range lengths and invalid characters" do
