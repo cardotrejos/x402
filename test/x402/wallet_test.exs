@@ -21,10 +21,20 @@ defmodule X402.WalletTest do
   end
 
   describe "valid_solana?/1" do
-    test "accepts base58 strings of 43 or 44 chars" do
-      assert Wallet.valid_solana?(String.duplicate("1", 43))
-      assert Wallet.valid_solana?(String.duplicate("2", 44))
+    test "accepts base58 strings that decode to exactly 32 bytes" do
+      # 32×0x01 → 43 chars; 32×0xff → 44 chars; known Serum DEX v3 address
+      assert Wallet.valid_solana?("4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi")
+      assert Wallet.valid_solana?("JEKNVnkbo3jma5nREBBJCDoXFVeKkD56V3xKrvRmWxFG")
       assert Wallet.valid_solana?("9xQeWvG816bUx9EPfQmQTYnC16hHhV6bQf8kX6y4YB9")
+      # "2" × 44 happens to Base58-decode to 32 bytes
+      assert Wallet.valid_solana?(String.duplicate("2", 44))
+    end
+
+    test "rejects charset/length matches that do not decode to 32 bytes" do
+      # "1" × 43 is valid Base58 charset/length but decodes to 43 zero bytes
+      refute Wallet.valid_solana?(String.duplicate("1", 43))
+      # 31×0xff encodes to 43 Base58 chars
+      refute Wallet.valid_solana?("4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofL")
     end
 
     test "rejects out-of-range lengths and invalid characters" do
@@ -54,7 +64,9 @@ defmodule X402.WalletTest do
     test "returns false and unknown for invalid values" do
       refute Wallet.valid?("")
       refute Wallet.valid?(nil)
+      refute Wallet.valid?(String.duplicate("1", 43))
       assert Wallet.type("not-a-wallet") == :unknown
+      assert Wallet.type(String.duplicate("1", 43)) == :unknown
       assert Wallet.type(nil) == :unknown
     end
   end
