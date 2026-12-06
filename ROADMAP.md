@@ -8,7 +8,7 @@
 
 ## Where we are
 
-The latest release is `0.9.6`. It supports the primary v2 authorization-flow roles:
+The latest release is `0.9.7`. It supports the primary v2 authorization-flow roles:
 
 - Protocol primitives: `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` /
   `PAYMENT-RESPONSE` codecs with 8 KB header caps, CAIP-2 networks.

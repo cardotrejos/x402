@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-06
+
+### Security
+
+- The SDK, facilitator example and integration server lockfiles now resolve
+  Plug 1.20.4, which fixes GHSA-qj4r-jh2r-rw3f. Applications using the SDK
+  resolve Plug through their own lockfiles.
+
+### Changed
+
+- The SDK lockfile updates Finch to 0.25.0 and Redix to 1.10.0. The
+  facilitator example and integration server also update Bandit to 1.15.0.
+  The SDK keeps its existing dependency requirements.
+- CI now checks public API documentation, typespecs and optional dependency
+  conventions. The build workflows update actions/checkout and actions/cache.
+
 ## [0.9.6] - 2026-11-13
 
 ### Changed
