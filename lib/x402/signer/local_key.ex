@@ -171,6 +171,7 @@ defmodule X402.Signer.LocalKey do
   defimpl Inspect do
     import Inspect.Algebra
 
+    @spec inspect(%{address: term()}, Inspect.Opts.t()) :: Inspect.Algebra.t()
     def inspect(%{address: address}, opts) do
       concat(["#X402.Signer.LocalKey<address: ", to_doc(address, opts), ", ...>"])
     end
