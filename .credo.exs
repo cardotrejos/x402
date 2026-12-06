@@ -13,6 +13,9 @@
       plugins: [{ExSlop, []}],
       checks: %{
         extra: [
+          # Agent-facing standards formerly only in AGENTS.md — enforced here.
+          {Credo.Check.Readability.ModuleDoc, [files: %{included: ["lib/"]}]},
+          {Credo.Check.Readability.Specs, [files: %{included: ["lib/"]}]},
           {ExSlop.Check.Readability.ObviousComment, []},
           {ExSlop.Check.Refactor.ListFold, []},
           {ExSlop.Check.Refactor.PreferEnumSlice, []},
